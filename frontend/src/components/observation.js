@@ -1,17 +1,22 @@
-// Sahith Thopucherla | st944@njit.edu | November 9, 2026
+// Sahith Thopucherla | st944@njit.edu | December 7, 2026
 // IT-302 Advanced Internet Applications, Section 451
-// Phase 4 Read Node.js Data using React.js Assignment
+// Phase 5 CUD Node.js Data using React.js Assignment
 
 import { useEffect, useState } from 'react';
-import { Alert, Card, Col, Row } from 'react-bootstrap';
+import { Alert, Button, Card, Col, Row } from 'react-bootstrap';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import ObservationsDataService from '../service/ObservationsDataService';
 
-export default function Observation() {
+export default function Observation({ user }) {
   const { id } = useParams();
   const { state } = useLocation();
   const [observation, setObservation] = useState(null);
   const [error, setError] = useState('');
+  const [comments, setComments] = useState(null);
+  const [commentError, setCommentError] = useState('');
+  const [deleting, setDeleting] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     const request = new AbortController();
@@ -30,6 +35,34 @@ export default function Observation() {
       });
     return () => request.abort();
   }, [id]);
+
+  useEffect(() => {
+    if (!observation) return;
+    const request = new AbortController();
+    setComments(null);
+    setCommentError('');
+    setNotice('');
+    setDeleteTarget(null);
+    ObservationsDataService.getComments(observation.observationId, request.signal)
+      .then((items) => { if (!request.signal.aborted) setComments(items); })
+      .catch(() => { if (!request.signal.aborted) setCommentError('Comments could not be loaded. Please try again.'); });
+    return () => request.abort();
+  }, [observation]);
+
+  async function deleteComment(comment) {
+    if (!user || comment.userId !== user.id || deleting) return;
+    setDeleting(comment._id);
+    setCommentError('');
+    setNotice('');
+    try {
+      await ObservationsDataService.deleteComment(comment._id, user.id);
+      setComments((items) => items.filter((item) => item._id !== comment._id));
+      setDeleteTarget(null);
+      setNotice('The comment was successfully deleted.');
+    } catch (failure) {
+      setCommentError(failure.response?.data?.error || 'The comment could not be deleted. Please try again.');
+    } finally { setDeleting(null); }
+  }
 
   return (
     <>
@@ -63,6 +96,40 @@ export default function Observation() {
               </Card>
             </Col>
           </Row>
+          <section className="mt-4" aria-labelledby="commentsHeading">
+            <div className="d-flex align-items-center justify-content-between mb-3">
+              <h2 id="commentsHeading">Comments</h2>
+              {user && <Button as={Link} to={'/observations/' + id + '/comment'}>Add comment</Button>}
+            </div>
+            {!user && <p><Link to="/login">Log in</Link> to add a comment or edit your own comments.</p>}
+            {notice && <Alert variant="success" role="status">{notice}</Alert>}
+            {commentError && <Alert variant="danger">{commentError}</Alert>}
+            {comments === null && !commentError && <p role="status">Loading comments…</p>}
+            {comments?.length === 0 && <p>No comments yet. Share your observations.</p>}
+            {comments?.map((comment) => (
+              <Card key={comment._id} className="mb-3">
+                <Card.Body>
+                  <Card.Title as="h3" className="h6">{comment.userName}</Card.Title>
+                  <p className="text-muted small">Updated {new Date(comment.lastModified).toLocaleString()}</p>
+                  <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{comment.text}</p>
+                  {user?.id === comment.userId && (
+                    deleteTarget === comment._id ? (
+                      <div role="group" aria-label="Confirm comment deletion">
+                        <p>Delete this comment?</p>
+                        <Button variant="danger" disabled={!!deleting} onClick={() => deleteComment(comment)}>{deleting === comment._id ? 'Deleting…' : 'Confirm delete'}</Button>{' '}
+                        <Button variant="outline-secondary" disabled={!!deleting} onClick={() => setDeleteTarget(null)}>Cancel</Button>
+                      </div>
+                    ) : (
+                      <div className="d-flex gap-2">
+                        <Button as={Link} variant="outline-primary" size="sm" to={'/observations/' + id + '/comment/' + comment._id}>Edit comment</Button>
+                        <Button variant="outline-danger" size="sm" disabled={!!deleting} onClick={() => setDeleteTarget(comment._id)}>Delete comment</Button>
+                      </div>
+                    )
+                  )}
+                </Card.Body>
+              </Card>
+            ))}
+          </section>
         </article>
       )}
     </>
